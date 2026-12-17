@@ -1,179 +1,62 @@
 "use client";
-
-import { useEffect, useMemo, useRef, useState } from "react";
-
-type Shot = { hit: boolean; reaction_ms: number; x: number; y: number; at_ms: number };
-type Report = {
-  id: number; accuracy: number; avg_reaction_ms: number; hits: number; misses: number;
-  score: number; duration_seconds: number; coaching: { title: string; detail: string; priority: string }[];
-  created_at: string;
-};
-type Target = { x: number; y: number; key: number };
-
-const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-
-export default function Home() {
-  const [view, setView] = useState<"overview" | "game" | "report">("overview");
-  const [seconds, setSeconds] = useState(30);
-  const [running, setRunning] = useState(false);
-  const [target, setTarget] = useState<Target>({ x: 50, y: 50, key: 0 });
-  const [shots, setShots] = useState<Shot[]>([]);
-  const [targetBorn, setTargetBorn] = useState(0);
-  const [report, setReport] = useState<Report | null>(null);
-  const [history, setHistory] = useState<Report[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const area = useRef<HTMLDivElement>(null);
-
-  const hits = shots.filter((s) => s.hit).length;
-  const misses = shots.length - hits;
-  const accuracy = shots.length ? Math.round((hits / shots.length) * 100) : 0;
-  const avgReaction = hits ? Math.round(shots.filter((s) => s.hit).reduce((a, s) => a + s.reaction_ms, 0) / hits) : 0;
-
-  async function loadHistory() {
-    try {
-      const res = await fetch(`${API}/api/v1/sessions`);
-      if (res.ok) setHistory(await res.json());
-    } catch { /* The game remains playable if the API is not running. */ }
-  }
-  useEffect(() => { void loadHistory(); }, []);
-
-  function moveTarget() {
-    setTarget((old) => ({ x: 7 + Math.random() * 86, y: 9 + Math.random() * 78, key: old.key + 1 }));
-    setTargetBorn(Date.now());
-  }
-
-  function startGame() {
-    setShots([]);
-    setSeconds(30);
-    setReport(null);
-    setError("");
-    setRunning(true);
-    setView("game");
-    setTimeout(moveTarget, 80);
-    if (timer.current) clearInterval(timer.current);
-    timer.current = setInterval(() => {
-      setSeconds((s) => {
-        if (s <= 1) {
-          if (timer.current) clearInterval(timer.current);
-          setRunning(false);
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
-  }
-
-  useEffect(() => {
-    if (!running && seconds === 0 && view === "game") void finishSession();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, seconds, view]);
-
-  function shoot(hit: boolean) {
-    if (!running) return;
-    const reaction = Math.max(0, Date.now() - targetBorn);
-    setShots((old) => [...old, { hit, reaction_ms: hit ? reaction : 0, x: target.x, y: target.y, at_ms: 30000 - seconds }]);
-    moveTarget();
-  }
-
-  async function finishSession() {
-    if (saving || report) return;
-    setSaving(true);
-    const payload = { mode: "QUICKDRAW", duration_seconds: 30, events: shots };
-    try {
-      const res = await fetch(`${API}/api/v1/sessions`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      if (!res.ok) throw new Error("The analysis service returned an error.");
-      const data = await res.json();
-      setReport(data);
-      setView("report");
-      await loadHistory();
-    } catch {
-      const localHits = shots.filter((s) => s.hit).length;
-      const localAcc = shots.length ? Math.round(localHits / shots.length * 100) : 0;
-      setError("Backend unavailable. Showing a local session summary; start the API to save sessions and unlock server-generated coaching.");
-      setReport({
-        id: Date.now(), accuracy: localAcc, avg_reaction_ms: localHits ? Math.round(shots.filter(s=>s.hit).reduce((a,s)=>a+s.reaction_ms,0)/localHits) : 0,
-        hits: localHits, misses: shots.length-localHits, score: localHits*100, duration_seconds: 30,
-        coaching: [{ title: "Connect your analysis engine", detail: "Your local game session was captured in this browser. Start the Python backend to store it and generate the full coaching report.", priority: "info" }],
-        created_at: new Date().toISOString()
-      });
-      setView("report");
-    } finally { setSaving(false); }
-  }
-
-  const best = useMemo(() => history.length ? Math.max(...history.map((s) => s.accuracy)) : 0, [history]);
-  const average = useMemo(() => history.length ? Math.round(history.reduce((a,s)=>a+s.accuracy,0)/history.length) : 0, [history]);
-
-  return (
-    <main className="shell">
-      <header className="topbar">
-        <a className="brand" href="#" onClick={(e)=>{e.preventDefault();setView("overview");}}>PLAY<span>TRACE</span></a>
-        <div className="top-meta"><i /> PLAYER PERFORMANCE INTELLIGENCE</div>
-        <button className="nav-button" onClick={()=>setView("overview")}>DASHBOARD ↗</button>
-      </header>
-
-      {view === "overview" && <>
-        <section className="hero">
-          <div>
-            <p className="eyebrow">TECHREST / WOXHACK 2026 · PS 9.15</p>
-            <h1>Know your game.<br/><em>Change your game.</em></h1>
-            <p className="hero-copy">A practice arena that turns every shot into a signal. Train, uncover patterns, and get coaching grounded in what you actually did.</p>
-            <button className="cta" onClick={startGame}>ENTER QUICKDRAW <span>↗</span></button>
-            <p className="micro">30-SECOND AIM CHALLENGE · NO DOWNLOAD REQUIRED</p>
-          </div>
-          <div className="hero-panel">
-            <div className="panel-top"><span>YOUR PLAYER SNAPSHOT</span><span className="live-pill">● READY</span></div>
-            <div className="big-stat"><strong>{history.length}</strong><span>SESSIONS<br/>RECORDED</span></div>
-            <div className="stat-pair">
-              <div><strong>{history.length ? average + "%" : "—"}</strong><span>AVG. ACCURACY</span></div>
-              <div><strong>{history.length ? best + "%" : "—"}</strong><span>PERSONAL BEST</span></div>
-            </div>
-            <div className="panel-foot"><span>INSIGHT ENGINE</span><span>{history.length ? "SESSION DATA FOUND" : "AWAITING FIRST SESSION"}</span></div>
-          </div>
-        </section>
-
-        <section className="section-head"><div><p className="eyebrow">THE TRAINING LOOP</p><h2>From reflex to <em>reflection.</em></h2></div><span className="section-note">01 — 03</span></section>
-        <section className="steps">
-          <article><b>01</b><h3>Play</h3><p>Hit moving targets in a timed training round. Every hit, miss and reaction is recorded.</p></article>
-          <article><b>02</b><h3>Decode</h3><p>PLAYTRACE calculates accuracy, response speed and recurring performance patterns.</p></article>
-          <article><b>03</b><h3>Improve</h3><p>Get focused coaching that links each recommendation to your session evidence.</p></article>
-        </section>
-
-        <section className="history-section">
-          <div className="section-head compact"><div><p className="eyebrow">YOUR DATA</p><h2>Recent sessions</h2></div><span className="section-note">{history.length} TOTAL</span></div>
-          {history.length ? <div className="history-list">{history.slice(0,5).map((s)=><div className="history-row" key={s.id}><span className="history-mark">QD</span><div className="history-name"><b>QUICKDRAW</b><small>{new Date(s.created_at).toLocaleString()}</small></div><strong>{s.accuracy}%</strong><span>{s.avg_reaction_ms ? s.avg_reaction_ms+" ms" : "—"}</span></div>)}</div> : <div className="empty-state">No sessions yet. Your first run starts your player profile.</div>}
-        </section>
-      </>}
-
-      {view === "game" && <section className="game-wrap">
-        <div className="game-heading"><div><p className="eyebrow">TRAINING MODULE / 01</p><h1>QUICK<em>DRAW.</em></h1><p className="hero-copy">Click the targets as quickly and accurately as you can.</p></div><div className="timer-box"><span>TIME LEFT</span><strong>00:{String(seconds).padStart(2,"0")}</strong></div></div>
-        <div className="game-stats"><div><span>SCORE</span><b>{hits*100}</b></div><div><span>HITS</span><b>{hits}</b></div><div><span>MISSES</span><b>{misses}</b></div><div><span>ACCURACY</span><b>{accuracy}%</b></div></div>
-        <div className="arena" ref={area} onClick={()=>shoot(false)}>
-          {running ? <button aria-label="Hit target" className="target" style={{left:`${target.x}%`,top:`${target.y}%`}} onClick={(e)=>{e.stopPropagation();shoot(true);}}><span/></button> : <div className="arena-overlay"><b>{seconds === 0 ? "ROUND COMPLETE" : "READY WHEN YOU ARE"}</b><span>{seconds === 0 ? "Preparing your session analysis…" : "Your 30-second round is ready."}</span></div>}
-          <span className="arena-coord">QUICKDRAW / LIVE RANGE</span><span className="arena-hint">CLICK THE TARGET · AVOID EMPTY SHOTS</span>
-        </div>
-        {!running && seconds > 0 && <button className="cta" onClick={startGame}>START ROUND ↗</button>}
-        {saving && <p className="micro">ANALYSING YOUR SESSION…</p>}
-      </section>}
-
-      {view === "report" && report && <section className="report-wrap">
-        <p className="eyebrow">SESSION AUTOPSY / QUICKDRAW</p><h1>Here's what <em>happened.</em></h1>
-        {error && <p className="notice">{error}</p>}
-        <div className="report-grid">
-          <div className="report-card primary"><span>ACCURACY</span><strong>{report.accuracy}%</strong><small>{report.hits} hits / {report.misses} misses</small></div>
-          <div className="report-card"><span>REACTION TIME</span><strong>{report.avg_reaction_ms ? <>{report.avg_reaction_ms}<small> ms</small></> : "—"}</strong><small>Average successful hit</small></div>
-          <div className="report-card"><span>SESSION SCORE</span><strong>{report.score}</strong><small>100 points per hit</small></div>
-        </div>
-        <div className="coach-card"><div className="coach-heading"><span className="coach-icon">✳</span><div><span>PLAYTRACE COACH</span><h2>Your next move.</h2></div></div>
-          {report.coaching.map((c,i)=><div className="coach-tip" key={i}><span>0{i+1}</span><div><b>{c.title}</b><p>{c.detail}</p></div><small>{c.priority.toUpperCase()}</small></div>)}
-        </div>
-        <div className="report-actions"><button className="cta" onClick={startGame}>PLAY AGAIN ↗</button><button className="secondary" onClick={()=>setView("overview")}>BACK TO DASHBOARD</button></div>
-      </section>}
-
-      <footer className="footer"><span>TECHREST / PLAYTRACE</span><span>YOUR GAMEPLAY. DECODED.</span><span>WOXHACK 2026</span></footer>
-    </main>
-  );
+import {useEffect,useMemo,useState} from "react";
+type Game="PUBG_PC"|"CS2"|"FORTNITE";
+type Insight={title:string;detail:string;priority:string};
+type Metric={label:string;value:number;suffix:string;context:string};
+type Analysis={id:number;game:Game;game_label:string;player:string;source:string;metrics:Metric[];performance_index:number;insights:Insight[];disclaimer:string;created_at:string};
+type Field={key:string;label:string;placeholder:string;suffix?:string};
+const API=process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000";
+const games:{id:Game;name:string;short:string;genre:string;description:string;accent:string;fields:Field[]}[]=[
+{id:"PUBG_PC",name:"PUBG PC",short:"PUBG",genre:"BATTLE ROYALE / TACTICAL SURVIVAL",accent:"amber",description:"Read your fights, rotations and survival decisions.",fields:[{key:"kills",label:"Kills",placeholder:"4"},{key:"deaths",label:"Deaths",placeholder:"2"},{key:"damage",label:"Damage dealt",placeholder:"680"},{key:"survival_minutes",label:"Survival time",placeholder:"24",suffix:"min"},{key:"placement",label:"Final placement",placeholder:"5",suffix:"place"},{key:"headshot_pct",label:"Headshot rate",placeholder:"28",suffix:"%"},{key:"revives",label:"Teammate revives",placeholder:"1"}]},
+{id:"CS2",name:"Counter-Strike 2",short:"CS2",genre:"TACTICAL FPS / ROUND ECONOMY",accent:"blue",description:"Understand your round impact, aim and utility value.",fields:[{key:"kills",label:"Kills",placeholder:"21"},{key:"deaths",label:"Deaths",placeholder:"16"},{key:"assists",label:"Assists",placeholder:"5"},{key:"adr",label:"ADR",placeholder:"82"},{key:"headshot_pct",label:"Headshot rate",placeholder:"42",suffix:"%"},{key:"kast_pct",label:"KAST",placeholder:"71",suffix:"%"},{key:"rounds_played",label:"Rounds played",placeholder:"24"},{key:"rounds_won",label:"Rounds won",placeholder:"13"},{key:"utility_damage",label:"Utility damage",placeholder:"65"},{key:"flash_assists",label:"Flash assists",placeholder:"3"}]},
+{id:"FORTNITE",name:"Fortnite",short:"FN",genre:"BATTLE ROYALE / BUILD & EDIT",accent:"violet",description:"Review combat, accuracy, placement and build habits.",fields:[{key:"eliminations",label:"Eliminations",placeholder:"6"},{key:"deaths",label:"Deaths",placeholder:"1"},{key:"damage",label:"Damage dealt",placeholder:"1240"},{key:"placement",label:"Final placement",placeholder:"3",suffix:"place"},{key:"accuracy_pct",label:"Shot accuracy",placeholder:"34",suffix:"%"},{key:"builds",label:"Builds placed",placeholder:"85"},{key:"edits",label:"Edits",placeholder:"24"},{key:"materials_used",label:"Materials used",placeholder:"620"}]}
+];
+const demos:Record<Game,Record<string,string>>={
+PUBG_PC:{kills:"4",deaths:"2",damage:"680",survival_minutes:"24",placement:"5",headshot_pct:"28",revives:"1"},
+CS2:{kills:"21",deaths:"16",assists:"5",adr:"82",headshot_pct:"42",kast_pct:"71",rounds_played:"24",rounds_won:"13",utility_damage:"65",flash_assists:"3"},
+FORTNITE:{eliminations:"6",deaths:"1",damage:"1240",placement:"3",accuracy_pct:"34",builds:"85",edits:"24",materials_used:"620"}};
+export default function Home(){
+const [tab,setTab]=useState<"overview"|"analyze"|"history"|"quickdraw">("overview");
+const [game,setGame]=useState<Game>("PUBG_PC");
+const [player,setPlayer]=useState("Player");
+const [values,setValues]=useState<Record<string,string>>({});
+const [analysis,setAnalysis]=useState<Analysis|null>(null);
+const [history,setHistory]=useState<Analysis[]>([]);
+const [loading,setLoading]=useState(false);
+const [error,setError]=useState("");
+const [source,setSource]=useState<"manual"|"demo">("manual");
+const [qdSeconds,setQdSeconds]=useState(30);
+const [qdRunning,setQdRunning]=useState(false);
+const selected=games.find(g=>g.id===game)!;
+const averageIndex=useMemo(()=>history.length?Math.round(history.reduce((a,m)=>a+m.performance_index,0)/history.length):0,[history]);
+async function loadHistory(){try{const r=await fetch(API+"/api/v1/matches");if(r.ok)setHistory(await r.json());}catch{}}
+useEffect(()=>{void loadHistory();},[]);
+function chooseGame(id:Game){setGame(id);setValues({});setAnalysis(null);setError("");}
+function fillDemo(){setValues(demos[game]);setSource("demo");setError("");}
+function update(key:string,value:string){setValues(old=>({...old,[key]:value}));setSource("manual");}
+async function submitMatch(e:React.FormEvent){e.preventDefault();setLoading(true);setError("");setAnalysis(null);const payload:Record<string,unknown>={game,player:player.trim()||"Player",source,match_date:"Today"};Object.entries(values).forEach(([k,v])=>{if(v.trim()!=="")payload[k]=Number(v);});try{const res=await fetch(API+"/api/v1/matches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok){const missing=data?.detail?.fields;throw new Error(missing?"Please fill in: "+missing.join(", "):data?.detail?.message||"Could not analyse match.");}setAnalysis(data);setTab("overview");await loadHistory();}catch(err){setError(err instanceof Error?err.message:"Could not connect to PLAYTRACE. Is the backend running?");}finally{setLoading(false);}}
+function startQuickdraw(){setQdSeconds(30);setQdRunning(true);const start=Date.now();const timer=setInterval(()=>{const left=30-Math.floor((Date.now()-start)/1000);setQdSeconds(Math.max(0,left));if(left<=0){clearInterval(timer);setQdRunning(false);}},250);}
+return <main className="app-shell">
+<aside className="sidebar"><a className="logo" href="#" onClick={e=>{e.preventDefault();setTab("overview");}}>PLAY<span>TRACE</span><small>PLAYER INTELLIGENCE</small></a><div className="side-label">WORKSPACE</div>
+<button className={tab==="overview"?"side-link active":"side-link"} onClick={()=>setTab("overview")}>◫　Overview</button><button className={tab==="analyze"?"side-link active":"side-link"} onClick={()=>setTab("analyze")}>⌁　Analyze a match</button><button className={tab==="history"?"side-link active":"side-link"} onClick={()=>setTab("history")}>◷　Match history</button>
+<div className="side-label games-label">SUPPORTED GAMES</div>{games.map(g=><button key={g.id} className={game===g.id?"game-link chosen":"game-link"} onClick={()=>{chooseGame(g.id);setTab("analyze");}}><i className={g.accent}></i>{g.name}<span>↗</span></button>)}
+<div className="side-bottom"><i/> ANALYTICS ENGINE <b>LOCAL</b><small>TECHREST · WOXHACK 2026</small></div></aside>
+<section className="main-area"><header className="topbar"><div><span>WORKSPACE</span><b>　/　{tab==="overview"?"OVERVIEW":tab==="analyze"?"MATCH ANALYSIS":tab==="history"?"MATCH HISTORY":"TRAINING LAB"}</b></div><div className="top-right"><i/> SYSTEM READY <span className="avatar">T</span></div></header>
+{tab==="overview"&&<div className="content"><div className="welcome-row"><div><p className="eyebrow">YOUR PERSONAL GAME INTELLIGENCE</p><h1>See the game <em>differently.</em></h1><p className="subhead">Turn match stats into decisions you can actually improve.</p></div><button className="primary-btn" onClick={()=>setTab("analyze")}>+ ANALYZE A MATCH ↗</button></div>
+<section className="game-picker"><div className="section-kicker">01 / CHOOSE YOUR GAME</div><div className="game-cards">{games.map(g=><button key={g.id} className={"game-card "+g.accent+(game===g.id?" selected":"")} onClick={()=>chooseGame(g.id)}><div className="game-card-top"><span className="game-monogram">{g.short}</span><span>↗</span></div><h3>{g.name}</h3><small>{g.genre}</small><p>{g.description}</p><div className="card-action">VIEW GAME ANALYTICS　→</div></button>)}</div></section>
+<div className="overview-grid"><section className="panel"><div className="section-kicker">PLAYER OVERVIEW</div><h2>Your performance snapshot</h2><div className="kpi-grid"><div><small>MATCHES ANALYZED</small><strong>{history.length}</strong><span>Across supported games</span></div><div><small>AVG. PERFORMANCE INDEX</small><strong>{history.length?averageIndex:"—"}<i>{history.length?"/100":""}</i></strong><span>PLAYTRACE estimate</span></div><div><small>LATEST MATCH</small><strong className="last-game">{history[0]?.game_label||"—"}</strong><span>{history[0]?new Date(history[0].created_at).toLocaleDateString():"No data yet"}</span></div></div>{!history.length&&<div className="empty-inline">Your profile starts with your first match. <button onClick={()=>setTab("analyze")}>Add match data →</button></div>}</section>
+<section className="panel quick-panel"><div className="section-kicker">TRAINING LAB</div><h2>Sharpen your mechanics.</h2><p>QUICKDRAW is an optional reaction exercise. It complements game analysis; it does not replace match data.</p><button className="outline-btn" onClick={()=>setTab("quickdraw")}>OPEN QUICKDRAW ↗</button></section></div>
+<section className="panel recent-panel"><div className="panel-heading"><div className="section-kicker">LATEST INTELLIGENCE</div><button className="text-btn" onClick={()=>setTab("history")}>VIEW ALL →</button></div><h2>Recent match analysis</h2>{history.length?<div className="match-list">{history.slice(0,4).map(m=><button className="match-row" key={m.id} onClick={()=>{setAnalysis(m);setGame(m.game);}}><span className={"mini-game "+m.game}>{m.game==="PUBG_PC"?"PUBG":m.game==="CS2"?"CS2":"FN"}</span><span className="match-title"><b>{m.game_label}</b><small>{m.player} · {m.source==="demo"?"DEMO":"MANUAL"} · {new Date(m.created_at).toLocaleString()}</small></span><strong>{m.performance_index}<small> INDEX</small></strong>↗</button>)}</div>:<div className="empty-inline">No match reports yet. Add a match to generate your first breakdown.</div>}</section>
+{analysis&&<Result analysis={analysis} onClose={()=>setAnalysis(null)}/>}</div>}
+{tab==="analyze"&&<div className="content"><div className="page-intro"><p className="eyebrow">MATCH AUTOPSY / DATA IN</p><h1>Let's decode your <em>match.</em></h1><p className="subhead">Enter stats from a completed match. PLAYTRACE interprets them using game-specific rules.</p></div>
+<div className="analysis-layout"><section className="panel form-panel"><div className="section-kicker">01 / MATCH DETAILS</div><div className="game-tabs">{games.map(g=><button key={g.id} className={game===g.id?"game-tab active":"game-tab"} onClick={()=>chooseGame(g.id)}>{g.name}</button>)}</div>
+<form onSubmit={submitMatch}><div className="form-row"><label>PLAYER NAME<input value={player} onChange={e=>setPlayer(e.target.value)} placeholder="In-game name"/></label><label>DATA TYPE<select value={source} onChange={e=>setSource(e.target.value as "manual"|"demo")}><option value="manual">My match stats</option><option value="demo">Demo dataset</option></select></label></div>
+<div className="form-section-head"><div><div className="section-kicker">02 / {selected.name.toUpperCase()} PERFORMANCE</div><p>Required stats are marked with <b>*</b>. Extra stats add coaching context.</p></div><button type="button" className="demo-btn" onClick={fillDemo}>FILL DEMO DATA ↗</button></div>
+<div className="fields-grid">{selected.fields.map((f,i)=><label key={f.key}>{f.label.toUpperCase()}{i<(game==="PUBG_PC"?5:game==="CS2"?7:5)&&<b className="required"> *</b>}<div className="input-wrap"><input type="number" min="0" step="any" placeholder={f.placeholder} value={values[f.key]||""} onChange={e=>update(f.key,e.target.value)}/>{f.suffix&&<span>{f.suffix}</span>}</div></label>)}</div>
+<div className="form-bottom"><span>Based on submitted scoreboard stats. No game account connection.</span><button className="primary-btn" type="submit" disabled={loading}>{loading?"ANALYZING…":"GENERATE INSIGHTS ↗"}</button></div>{error&&<div className="error-box">{error}</div>}</form></section>
+<aside className="panel side-info"><div className="section-kicker">HOW IT WORKS</div><div className="info-step"><b>01</b><div><strong>Enter your stats</strong><p>Use the end-of-match scoreboard or match notes.</p></div></div><div className="info-step"><b>02</b><div><strong>Find your patterns</strong><p>Game-specific rules calculate ratios and flag possible weak spots.</p></div></div><div className="info-step"><b>03</b><div><strong>Get next steps</strong><p>Receive coaching tied to the statistics you entered.</p></div></div><div className="data-note"><b>DATA TRANSPARENCY</b><p>PLAYTRACE does not currently connect to game servers or read replays. Manual and demo data are clearly labelled.</p></div></aside></div></div>}
+{tab==="history"&&<div className="content"><div className="page-intro"><p className="eyebrow">YOUR MATCH ARCHIVE</p><h1>Progress leaves <em>clues.</em></h1><p className="subhead">Every analyzed match is saved so you can compare performance over time.</p></div><section className="panel recent-panel"><div className="panel-heading"><h2>{history.length} matches recorded</h2><button className="primary-btn" onClick={()=>setTab("analyze")}>+ ADD MATCH</button></div>{history.map(m=><button className="match-row history-click" key={m.id} onClick={()=>{setAnalysis(m);setGame(m.game);setTab("overview");}}><span className={"mini-game "+m.game}>{m.game==="PUBG_PC"?"PUBG":m.game==="CS2"?"CS2":"FN"}</span><span className="match-title"><b>{m.game_label}</b><small>{m.player} · {m.source==="demo"?"DEMO DATA":"MANUAL ENTRY"} · {new Date(m.created_at).toLocaleString()}</small></span><strong>{m.performance_index}<small> INDEX</small></strong>↗</button>)}{!history.length&&<div className="empty-inline">Your archive is empty. Analyze your first match.</div>}</section></div>}
+{tab==="quickdraw"&&<div className="content"><div className="page-intro"><p className="eyebrow">TRAINING LAB / OPTIONAL MODULE</p><h1>Train your <em>mechanics.</em></h1><p className="subhead">A simple reaction warm-up, separate from game-specific match analysis.</p></div><section className="panel qd-panel"><div className="panel-heading"><div><div className="section-kicker">QUICKDRAW / 30 SECOND DRILL</div><h2>{qdRunning?"Stay sharp.":"Ready to focus?"}</h2></div><strong className="qd-clock">00:{String(qdSeconds).padStart(2,"0")}</strong></div><div className="qd-arena"><span>＋</span><p>{qdRunning?"Training timer is active. Keep your focus.":"Start a short reaction warm-up."}</p></div><button className="primary-btn" disabled={qdRunning} onClick={startQuickdraw}>{qdRunning?"DRILL RUNNING":"START 30-SECOND DRILL ↗"}</button></section></div>}
+<footer className="footer"><span>PLAYTRACE / TECHREST</span><span>YOUR GAMEPLAY. DECODED.</span><span>WOXHACK 2026 · PS 9.15</span></footer></section></main>;
 }
+function Result({analysis,onClose}:{analysis:Analysis;onClose:()=>void}){return <section className="result-section"><div className="result-header"><div><p className="eyebrow">MATCH AUTOPSY / {analysis.game_label.toUpperCase()}</p><h1>What the numbers <em>say.</em></h1><p className="subhead">{analysis.player} · {analysis.source==="demo"?"Demo dataset":"Manual match entry"}</p></div><button className="outline-btn" onClick={onClose}>CLOSE REPORT ×</button></div><div className="result-score panel"><div><small>PLAYTRACE PERFORMANCE INDEX</small><strong>{analysis.performance_index}<i>/100</i></strong><span>Composite estimate from submitted stats — not an official game rating.</span></div><div className="score-ring"><b>{analysis.performance_index}</b><small>INDEX</small></div></div><div className="metric-grid">{analysis.metrics.map(m=><div className="metric-card" key={m.label}><small>{m.label.toUpperCase()}</small><strong>{m.value}{m.suffix}</strong><span>{m.context}</span></div>)}</div><section className="panel insights-panel"><div className="section-kicker">PLAYTRACE COACH / MATCH INSIGHTS</div><h2>What to work on next.</h2>{analysis.insights.map((ins,i)=><div className="insight-row" key={i}><span className="insight-number">0{i+1}</span><div><b>{ins.title}</b><p>{ins.detail}</p></div><small className={"priority "+ins.priority}>{ins.priority.toUpperCase()}</small></div>)}<p className="disclaimer">{analysis.disclaimer}</p></section></section>}
