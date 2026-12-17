@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useState,type FormEvent} from "react";
 type Game="PUBG_PC"|"CS2"|"FORTNITE";
 type Insight={title:string;detail:string;priority:string};
 type Metric={label:string;value:number;suffix:string;context:string};
@@ -34,7 +34,7 @@ useEffect(()=>{void loadHistory();},[]);
 function chooseGame(id:Game){setGame(id);setValues({});setAnalysis(null);setError("");}
 function fillDemo(){setValues(demos[game]);setSource("demo");setError("");}
 function update(key:string,value:string){setValues(old=>({...old,[key]:value}));setSource("manual");}
-async function submitMatch(e:React.FormEvent){e.preventDefault();setLoading(true);setError("");setAnalysis(null);const payload:Record<string,unknown>={game,player:player.trim()||"Player",source,match_date:"Today"};Object.entries(values).forEach(([k,v])=>{if(v.trim()!=="")payload[k]=Number(v);});try{const res=await fetch(API+"/api/v1/matches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok){const missing=data?.detail?.fields;throw new Error(missing?"Please fill in: "+missing.join(", "):data?.detail?.message||"Could not analyse match.");}setAnalysis(data);setTab("overview");await loadHistory();}catch(err){setError(err instanceof Error?err.message:"Could not connect to PLAYTRACE. Is the backend running?");}finally{setLoading(false);}}
+async function submitMatch(e:FormEvent){e.preventDefault();setLoading(true);setError("");setAnalysis(null);const payload:Record<string,unknown>={game,player:player.trim()||"Player",source,match_date:"Today"};Object.entries(values).forEach(([k,v])=>{if(v.trim()!=="")payload[k]=Number(v);});try{const res=await fetch(API+"/api/v1/matches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok){const missing=data?.detail?.fields;throw new Error(missing?"Please fill in: "+missing.join(", "):data?.detail?.message||"Could not analyse match.");}setAnalysis(data);setTab("overview");await loadHistory();}catch(err){setError(err instanceof Error?err.message:"Could not connect to PLAYTRACE. Is the backend running?");}finally{setLoading(false);}}
 function startQuickdraw(){setQdSeconds(30);setQdRunning(true);const start=Date.now();const timer=setInterval(()=>{const left=30-Math.floor((Date.now()-start)/1000);setQdSeconds(Math.max(0,left));if(left<=0){clearInterval(timer);setQdRunning(false);}},250);}
 return <main className="app-shell">
 <aside className="sidebar"><a className="logo" href="#" onClick={e=>{e.preventDefault();setTab("overview");}}>PLAY<span>TRACE</span><small>PLAYER INTELLIGENCE</small></a><div className="side-label">WORKSPACE</div>
