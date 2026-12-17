@@ -2,51 +2,70 @@
 
 **Your gameplay. Decoded.**
 
-PLAYTRACE is an AI-powered gaming performance intelligence platform. It is designed to turn gameplay events into understandable performance insights, identify recurring mistakes, and recommend focused training.
+PLAYTRACE is a multi-game performance intelligence prototype for **PUBG PC, Counter-Strike 2 (CS2), and Fortnite**. It turns match statistics into game-specific metrics and explainable coaching recommendations.
 
-## Prototype direction
+## What the prototype does
 
-The initial prototype will use a browser-based aim-training experience. It will capture real player interactions such as target appearances, hits, misses, and response times. A Python backend will analyse those events and return evidence-based coaching insights.
+- Select one of the three supported games.
+- Enter statistics from a completed match or load a clearly labelled demo dataset.
+- Calculate game-specific performance metrics and a prototype performance index.
+- Generate coaching insights tied to the statistics submitted.
+- Save match reports to a local SQLite database and review match history.
+- Use QUICKDRAW as an optional browser-based mechanics warm-up.
 
-## Initial technology plan
+## Game-specific analysis
 
-- **Frontend:** Next.js, React, TypeScript, and Tailwind CSS
-- **Game:** Browser-based training mode
-- **Backend:** Python and FastAPI
-- **Analytics:** Python, NumPy, and Pandas
-- **Prototype storage:** SQLite
-- **Visualisation:** Recharts
-- **Coaching:** Recommendations grounded in measured session metrics
+| Game | Core match statistics | Example analysis |
+|---|---|---|
+| PUBG PC | Kills, deaths, damage, survival time, placement | K/D, survival and rotation opportunities, combat conversion |
+| CS2 | Kills, deaths, assists, ADR, headshot rate, KAST, rounds | Round impact, aim consistency, team involvement, utility |
+| Fortnite | Eliminations, deaths, damage, placement, accuracy | Combat efficiency, positioning, accuracy and build/edit activity |
 
-## Initial project scaffold
+## Technology
 
-```text
-TECHREST/
-├── frontend/
-│   └── src/
-│       └── app/
-│           ├── layout.tsx
-│           ├── page.tsx
-│           └── globals.css
-├── backend/
-│   └── app/
-│       ├── main.py
-│       └── api/
-│           └── routes/
-├── docs/
-│   └── ARCHITECTURE.md
-├── .gitignore
-└── README.md
+- **Frontend:** Next.js 15, React 19, TypeScript
+- **Backend:** Python, FastAPI, Pydantic
+- **Storage:** SQLite
+- **Analytics:** Game-specific deterministic rules and derived metrics
+
+## Run locally
+
+### Backend (PowerShell)
+
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
 ```
 
-## Development principles
+API docs: http://127.0.0.1:8000/docs
 
-1. Record real gameplay events; do not fabricate player performance.
-2. Calculate metrics in the backend and keep the frontend focused on presentation.
-3. Ground every coaching recommendation in measured evidence.
-4. Start with one playable training mode and complete the end-to-end experience before expanding scope.
-5. Keep the prototype small enough to build, test, and demonstrate reliably.
+### Frontend (second terminal)
 
-## Current status
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-Initial repository setup and project scaffolding. Gameplay, persistent session storage, analytics, and coaching are planned implementation milestones.
+Open http://localhost:3000.
+
+## API routes
+
+- `GET /api/v1/health` — health check
+- `POST /api/v1/matches` — analyse and save a match
+- `GET /api/v1/matches` — list saved match reports
+- `GET /api/v1/matches?game=CS2` — filter reports by game
+- `POST /api/v1/sessions` and `GET /api/v1/sessions` — optional QUICKDRAW session endpoints
+
+## Important prototype boundaries
+
+- PLAYTRACE does **not** currently connect to game accounts, live game servers, match APIs, or replay files. Match statistics are manually entered or loaded from a labelled demo dataset.
+- Coaching is a deterministic rules engine, not a trained machine-learning model or an external LLM.
+- The performance index is an experimental composite estimate, not an official game rating or validated skill score.
+- Insights are based only on the submitted statistics. Multiple matches are needed before treating a possible weakness as a consistent player pattern.
+- SQLite data is stored locally on the machine running the backend.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the current implementation flow and detailed boundaries.
