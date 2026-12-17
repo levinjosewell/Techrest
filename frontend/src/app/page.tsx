@@ -40,9 +40,6 @@ export default function Home() {
   useEffect(() => { void loadHistory(); }, []);
 
   function moveTarget() {
-    const bounds = area.current?.getBoundingClientRect();
-    const width = bounds?.width || 600;
-    const height = bounds?.height || 380;
     setTarget((old) => ({ x: 7 + Math.random() * 86, y: 9 + Math.random() * 78, key: old.key + 1 }));
     setTargetBorn(Date.now());
   }
@@ -167,7 +164,7 @@ export default function Home() {
         {error && <p className="notice">{error}</p>}
         <div className="report-grid">
           <div className="report-card primary"><span>ACCURACY</span><strong>{report.accuracy}%</strong><small>{report.hits} hits / {report.misses} misses</small></div>
-          <div className="report-card"><span>REACTION TIME</span><strong>{report.avg_reaction_ms ? report.avg_reaction_ms+"<small> ms</small>" : "—"}</strong><small>Average successful hit</small></div>
+          <div className="report-card"><span>REACTION TIME</span><strong>{report.avg_reaction_ms ? <>{report.avg_reaction_ms}<small> ms</small></> : "—"}</strong><small>Average successful hit</small></div>
           <div className="report-card"><span>SESSION SCORE</span><strong>{report.score}</strong><small>100 points per hit</small></div>
         </div>
         <div className="coach-card"><div className="coach-heading"><span className="coach-icon">✳</span><div><span>PLAYTRACE COACH</span><h2>Your next move.</h2></div></div>
